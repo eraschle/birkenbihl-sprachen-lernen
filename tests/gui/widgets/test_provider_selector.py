@@ -6,17 +6,14 @@ from pytestqt.qtbot import QtBot
 
 from birkenbihl.gui.widgets.provider_selector import ProviderSelector
 from birkenbihl.models.settings import ProviderConfig
-from tests import conftest
 
 
 class TestProviderSelector:
     """Test ProviderSelector widget."""
 
     @pytest.fixture
-    def providers(self, qapp: QApplication):
+    def providers(self, qapp: QApplication) -> list[ProviderConfig]:
         """Provide test providers."""
-        conftest.skrip_test_when_is_not_valid(qapp)
-
         return [
             ProviderConfig(
                 name="OpenAI - gpt-4",
@@ -74,7 +71,7 @@ class TestProviderSelector:
         text = widget._format_provider_text(providers[0])
         assert "OpenAI" in text
         assert "gpt-4" in text
-        assert "[default]" in text
+        assert "Standard" in text
 
         text = widget._format_provider_text(providers[1])
         assert "Anthropic" in text

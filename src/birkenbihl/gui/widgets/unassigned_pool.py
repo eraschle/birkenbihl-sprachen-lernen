@@ -1,129 +1,63 @@
-"""Pool widget for unassigned words in interleaved grid."""
+"""Pool for the target words that belong to no column yet."""
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
 from birkenbihl.gui.styles import theme
+from birkenbihl.gui.styles.tokens import Spacing
+from birkenbihl.gui.widgets.flow_layout import flow_container
 from birkenbihl.gui.widgets.word_tag import WordTag
 
 
 class UnassignedPool(QFrame):
-    """Horizontal pool for words not yet assigned to any column.
-
-    Visual layout:
-        [Nicht zugeordnet] → [Tag1] [Tag2] [Tag3]
-    """
+    """Drop target shown below the columns: "Nicht zugeordnet: Tag Tag Tag"."""
 
     word_dropped = Signal(int)  # target index of the dropped word
 
     def __init__(self, parent: QWidget | None = None):
-        """Initialize unassigned pool.
-
-        Args:
-            parent: Parent widget
-        """
         super().__init__(parent)
         self._tags: list[WordTag] = []
+        self._tags_widget, self._tags_layout = flow_container(spacing=Spacing.SM)
         self._init_ui()
 
     def _init_ui(self) -> None:
-        """Initialize UI components."""
+        self.setObjectName(theme.UNASSIGNED_POOL_OBJECT_NAME)
         self.setAcceptDrops(True)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(8)
-        layout.addWidget(self._create_label())
-        layout.addStretch()
-        self._setup_style()
-
-    def _create_label(self) -> QLabel:
-        """Create pool label.
-
-        Returns:
-            Label widget
-        """
-        label = QLabel("Nicht zugeordnet →")
-        font = label.font()
-        font.setBold(True)
-        label.setFont(font)
-        return label
-
-    def _setup_style(self) -> None:
-        """Configure pool appearance."""
-        self.setStyleSheet(theme.get_pool_frame_style())
+        layout.setContentsMargins(Spacing.MD, Spacing.SM, Spacing.MD, Spacing.SM)
+        layout.setSpacing(Spacing.MD)
+        label = QLabel("Nicht zugeordnet")
+        theme.set_role(label, "muted")
+        layout.addWidget(label)
+        layout.addWidget(self._tags_widget, stretch=1)
 
     def add_tag(self, tag: WordTag) -> None:
-        """Add tag to pool.
-
-        Args:
-            tag: Word tag to add
-        """
         self._tags.append(tag)
-        layout = self.layout()
-        if isinstance(layout, QHBoxLayout):
-            layout.insertWidget(layout.count() - 1, tag)
+        self._tags_layout.addWidget(tag)
 
     def remove_tag(self, tag: WordTag) -> None:
-        """Remove tag from pool.
-
-        Args:
-            tag: Word tag to remove
-        """
         if tag in self._tags:
             self._tags.remove(tag)
+            self._tags_layout.removeWidget(tag)
             tag.setParent(None)
             tag.deleteLater()
 
     def get_tags(self) -> list[WordTag]:
-        """Get all tags in pool.
-
-        Returns:
-            List of word tags
-        """
         return self._tags.copy()
 
     def is_empty(self) -> bool:
-        """Check if pool is empty.
-
-        Returns:
-            True if no tags present
-        """
-        return len(self._tags) == 0
+        return not self._tags
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
-        """Handle drag entering pool.
-
-        Args:
-            event: Drag event
-        """
         if event.mimeData().hasText():
             event.acceptProposedAction()
-            self._set_highlighted(True)
+            theme.set_state(self, "highlighted", True)
 
     def dragLeaveEvent(self, event: QDragLeaveEvent) -> None:
-        """Handle drag leaving pool.
-
-        Args:
-            event: Drag event
-        """
-        if event:
-            self._set_highlighted(False)
+        theme.set_state(self, "highlighted", False)
 
     def dropEvent(self, event: QDropEvent) -> None:
-        """Handle word dropped into pool.
-
-        Args:
-            event: Drop event
-        """
         self.word_dropped.emit(int(event.mimeData().text()))
-        self._set_highlighted(False)
+        theme.set_state(self, "highlighted", False)
         event.acceptProposedAction()
-
-    def _set_highlighted(self, highlighted: bool) -> None:
-        """Highlight pool during drag hover.
-
-        Args:
-            highlighted: True to highlight
-        """
-        self.setStyleSheet(theme.get_pool_frame_style(highlighted))

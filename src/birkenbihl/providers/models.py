@@ -33,7 +33,7 @@ class NaturalTranslationResponse(BaseModel):
 
 
 SOURCE_WORD_DESCRIPTION = (
-    'Original word from source language; several consecutive words separated by spaces when they share the target'
+    "Original word from source language; several consecutive words separated by spaces when they share the target"
     ' words (e.g. "estación de tren" for "Bahnhof")'
 )
 

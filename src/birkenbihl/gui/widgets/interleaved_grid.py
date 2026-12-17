@@ -1,134 +1,69 @@
-"""Interleaved grid widget for read-only word-by-word display."""
+"""Read-only interlinear text: the original with its decoding under each word, wrapping like a paragraph."""
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QLabel, QWidget
+from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from birkenbihl.models.translation import Sentence
+from birkenbihl.gui.styles import theme
+from birkenbihl.gui.styles.tokens import Spacing
+from birkenbihl.gui.widgets.flow_layout import FlowLayout
+from birkenbihl.models.translation import Sentence, WordAlignment
+
+
+class WordBlock(QWidget):
+    """Source word on top, its target words beneath in muted type; flagged alignments get a warning tone."""
+
+    def __init__(self, source: str, targets: list[str], flagged: bool, parent: QWidget | None = None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        source_label = QLabel(source)
+        theme.set_role(source_label, "sourceWord")
+        layout.addWidget(source_label)
+        target_label = QLabel(" ".join(targets) if targets else "–")
+        theme.set_role(target_label, "targetWord")
+        if flagged:
+            target_label.setProperty("tone", "warning")
+            target_label.setToolTip("KI-Vorschlag war unsicher, bitte im Bearbeiten-Modus prüfen")
+        layout.addWidget(target_label)
 
 
 class InterleavedGridReadOnly(QWidget):
-    """Read-only interleaved grid showing word-by-word alignments.
-
-    Layout:
-        Row 0: Source words (bold, centered)
-        Row 1: Connection lines (│)
-        Row 2+: Target words (stacked vertically per column)
-
-    Example:
-        The   cat    sat
-         │     │     │
-        Die   Katze  saß
-    """
+    """Word blocks in a flow layout; one block per alignment column, in source word order."""
 
     def __init__(self, parent: QWidget | None = None):
-        """Initialize interleaved grid widget."""
         super().__init__(parent)
-        self._grid = QGridLayout(self)
-        self._grid.setHorizontalSpacing(15)
-        self._grid.setVerticalSpacing(2)
+        self._layout = FlowLayout(self, spacing=Spacing.LG)
+        policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self._layout.setContentsMargins(0, Spacing.XS, 0, Spacing.XS)
 
     def build_grid(self, sentence: Sentence) -> None:
-        """Build interleaved grid from sentence word alignments.
-
-        Args:
-            sentence: Sentence with word alignments
-        """
-        self._clear_grid()
-
+        self._clear()
         if not sentence.word_alignments:
             self._show_empty_message()
             return
+        for alignment in sentence.sorted_alignments():
+            self._layout.addWidget(self._block(sentence, alignment))
 
-        grid_structure = self._build_grid_structure(sentence)
-        self._render_columns(grid_structure)
+    def blocks(self) -> list[WordBlock]:
+        return [w for w in self.findChildren(WordBlock) if w.parent() is self]
 
-    def _clear_grid(self) -> None:
-        """Clear all widgets from grid layout."""
-        while self._grid.count():
-            item = self._grid.takeAt(0)
+    def _block(self, sentence: Sentence, alignment: WordAlignment) -> WordBlock:
+        targets = [sentence.target_tokens[index] for index in alignment.target_indices]
+        return WordBlock(sentence.source_word(alignment), targets, alignment.status == "flagged")
+
+    def _clear(self) -> None:
+        while self._layout.count():
+            item = self._layout.takeAt(0)
             widget = item.widget() if item else None
             if widget:
                 widget.setParent(None)  # hide now; deleteLater alone leaves it visible until the event loop runs
                 widget.deleteLater()
 
     def _show_empty_message(self) -> None:
-        """Show message when no alignments exist."""
-        label = QLabel("Keine Wort-Zuordnungen vorhanden")
-        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._grid.addWidget(label, 0, 0)
-
-    def _build_grid_structure(self, sentence: Sentence) -> list[tuple[str, list[str]]]:
-        """Convert word alignments to grid columns in source word order.
-
-        Args:
-            sentence: Sentence with word alignments
-
-        Returns:
-            One (source_word, target_words) entry per alignment; repeated words stay separate
-        """
-        targets = sentence.target_tokens
-        return [
-            (sentence.source_word(alignment), [targets[index] for index in alignment.target_indices])
-            for alignment in sentence.sorted_alignments()
-        ]
-
-    def _render_columns(self, grid: list[tuple[str, list[str]]]) -> None:
-        """Render grid columns from structure.
-
-        Args:
-            grid: Grid columns (source word, target words)
-        """
-        for col_index, (source_word, target_words) in enumerate(grid):
-            self._add_column(col_index, source_word, target_words)
-
-    def _add_column(self, col: int, source: str, targets: list[str]) -> None:
-        """Add single column to grid (source + connection + targets).
-
-        Args:
-            col: Column index
-            source: Source word
-            targets: List of target words (stacked vertically)
-        """
-        self._add_source_label(col, source)
-        self._add_connection_label(col)
-        self._add_target_labels(col, targets)
-
-    def _add_source_label(self, col: int, word: str) -> None:
-        """Add source word label to row 0.
-
-        Args:
-            col: Column index
-            word: Source word
-        """
-        label = QLabel(word)
-        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        font = label.font()
-        font.setPointSize(11)
-        font.setBold(True)
-        label.setFont(font)
-        self._grid.addWidget(label, 0, col)
-
-    def _add_connection_label(self, col: int) -> None:
-        """Add connection line to row 1.
-
-        Args:
-            col: Column index
-        """
-        label = QLabel("│")
-        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._grid.addWidget(label, 1, col)
-
-    def _add_target_labels(self, col: int, words: list[str]) -> None:
-        """Add target words stacked vertically starting at row 2.
-
-        Args:
-            col: Column index
-            words: List of target words
-        """
-        for row_offset, word in enumerate(words):
-            label = QLabel(word)
-            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            font = label.font()
-            font.setPointSize(10)
-            label.setFont(font)
-            self._grid.addWidget(label, 2 + row_offset, col)
+        label = QLabel("Noch keine Wort-für-Wort-Übersetzung")
+        theme.set_role(label, "muted")
+        label.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        self._layout.addWidget(label)

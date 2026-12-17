@@ -36,9 +36,8 @@ def window(qtbot: QtBot, tmp_path: Path) -> MainWindow:
 
 
 def _create_manual_translation(window: MainWindow, title: str) -> None:
-    view = window._translation_view
-    view._new_button.click()
-    panel = view._create_panel
+    window._sidebar._new_button.click()
+    panel = window._create_panel
     panel._title_input.setText(title)
     panel._text_input.setPlainText("Buenos días")
     providers = panel._provider_selector._combo
@@ -47,25 +46,23 @@ def _create_manual_translation(window: MainWindow, title: str) -> None:
 
 
 def _listed_titles(window: MainWindow) -> list[str]:
-    combo = window._translation_view._translation_combo
-    return [combo.itemText(i) for i in range(combo.count())]
+    return window._sidebar.titles()
 
 
 class TestTranslationList:
     def test_new_translation_appears_in_the_list_and_is_selected(self, window: MainWindow) -> None:
         _create_manual_translation(window, "Neu")
 
-        combo = window._translation_view._translation_combo
         assert sorted(_listed_titles(window)) == ["Neu", "Vorhanden"]
-        assert combo.currentText() == "Neu"
-        assert window._app_state.mode == AppMode.EDIT
+        assert window._sidebar._list.currentItem().text() == "Neu"
+        assert window.app_state.mode == AppMode.EDIT
 
     def test_refreshing_the_list_does_not_leave_edit_mode(self, window: MainWindow) -> None:
         _create_manual_translation(window, "Neu")
 
-        assert window._app_state.mode == AppMode.EDIT
-        assert window._app_state.selected_translation is not None
-        assert window._app_state.selected_translation.title == "Neu"
+        assert window.app_state.mode == AppMode.EDIT
+        assert window.app_state.selected_translation is not None
+        assert window.app_state.selected_translation.title == "Neu"
 
 
 class TestNaturalTranslationEditor:
@@ -79,10 +76,39 @@ class TestNaturalTranslationEditor:
 
     def test_editable_when_editing_an_existing_translation_after_new(self, window: MainWindow) -> None:
         view = window._translation_view
-        view._new_button.click()
-        view._create_panel._cancel_button.click()
+        window._sidebar._new_button.click()
+        window._create_panel._cancel_button.click()
 
-        view._translation_combo.setCurrentIndex(view._translation_combo.findText("Vorhanden"))
+        window._sidebar.select_title("Vorhanden")
         view._edit_button.click()
 
         assert view._edit_panel._natural_editor._text_edit.isEnabled()
+
+
+class TestNavigation:
+    def test_sidebar_is_locked_while_editing(self, window: MainWindow) -> None:
+        window._translation_view._edit_button.click()
+
+        assert window.app_state.mode == AppMode.EDIT
+        assert not window._sidebar._list.isEnabled()
+        window._translation_view._cancel_button.click()
+        assert window._sidebar._list.isEnabled()
+
+    def test_review_badge_counts_sentences_that_need_work(self, window: MainWindow) -> None:
+        badge = window._translation_view._badge
+        assert badge.isHidden()  # "Vorhanden" is fully aligned
+
+        _create_manual_translation(window, "Neu")  # no alignments yet, so the sentence needs work
+
+        assert not badge.isHidden()
+        assert badge.text() == "1 zu prüfen"
+
+    def test_settings_page_hides_the_player(self, window: MainWindow) -> None:
+        window.show()
+        assert not window._audio_bar.isHidden()
+
+        window._sidebar._settings_button.click()
+
+        assert window._audio_bar.isHidden()
+        window._sidebar.select_title("Vorhanden")
+        assert not window._audio_bar.isHidden()

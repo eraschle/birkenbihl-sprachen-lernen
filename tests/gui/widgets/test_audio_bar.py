@@ -86,7 +86,7 @@ class TestAudioBar:
 
     def test_play_once_without_repeat(self, qtbot: QtBot, audio_service: AudioService) -> None:
         bar = _bar(qtbot, audio_service, _translation())
-        bar._repeat_check.setChecked(False)
+        bar._repeat_button.setChecked(False)
 
         bar._play_text_button.click()
         _wait_idle(qtbot, bar)
@@ -102,7 +102,7 @@ class TestAudioBar:
         with patch(
             "birkenbihl.gui.widgets.audio_bar.QFileDialog.getSaveFileName", return_value=(str(target), "")
         ) as dlg:
-            bar._save_text_button.click()
+            bar._save_text_action.trigger()
             _wait_idle(qtbot, bar)
 
         assert piper.spoken == ["Yo te extrañaré. Hasta pronto."]
@@ -114,7 +114,7 @@ class TestAudioBar:
         bar = _bar(qtbot, audio_service, _translation(), sentence_index=1)
 
         with patch("birkenbihl.gui.widgets.audio_bar.QFileDialog.getSaveFileName", return_value=("", "")) as dlg:
-            bar._save_sentence_button.click()
+            bar._save_sentence_action.trigger()
             _wait_idle(qtbot, bar)
 
         assert dlg.call_args.args[2].endswith("Lektion 1 Abschied - Satz 2.wav")
@@ -132,30 +132,30 @@ class TestAudioBar:
         self, qtbot: QtBot, audio_service: AudioService, piper: FakePiper
     ) -> None:
         bar = _bar(qtbot, audio_service, _translation())
-        assert bar._speed_combo.currentData() == 1.0
+        assert bar.current_speed() == 1.0
 
-        bar._speed_combo.setCurrentIndex(bar._speed_combo.findData(0.7))
+        bar.set_speed(0.7)
         bar._play_sentence_button.click()
         _wait_idle(qtbot, bar)
 
         assert audio_service.speech_speed == 0.7
         assert piper.speeds == [0.7]
 
-    def test_speed_combo_shows_saved_speed(self, qtbot: QtBot, audio_service: AudioService) -> None:
+    def test_speed_buttons_show_saved_speed(self, qtbot: QtBot, audio_service: AudioService) -> None:
         audio_service.set_speech_speed(0.85)
 
         bar = _bar(qtbot, audio_service, _translation())
 
-        assert bar._speed_combo.currentData() == 0.85
+        assert bar.current_speed() == 0.85
 
     def test_buttons_disabled_while_generating(self, qtbot: QtBot, audio_service: AudioService) -> None:
         bar = _bar(qtbot, audio_service, _translation())
 
         bar._play_sentence_button.click()
 
-        assert not bar._save_text_button.isEnabled()
+        assert not bar._more_button.isEnabled()
         _wait_idle(qtbot, bar)
-        assert bar._save_text_button.isEnabled()
+        assert bar._more_button.isEnabled()
 
 
 def test_main_window_shows_audio_bar_for_selected_translation(
@@ -166,8 +166,8 @@ def test_main_window_shows_audio_bar_for_selected_translation(
     services = AppServices(TranslationService(None, JsonStorageProvider(tmp_path / "t.json")), settings, audio_service)
     window = MainWindow(services)
     qtbot.addWidget(window)
-    view_panel = window._translation_view._view_panel
+    window.show()
 
-    assert view_panel._audio_bar.isHidden()
-    window._app_state.select_translation(_translation())
-    assert not view_panel._audio_bar.isHidden()
+    assert window._audio_bar.isHidden()
+    window.app_state.select_translation(_translation())
+    assert not window._audio_bar.isHidden()

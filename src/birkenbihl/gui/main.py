@@ -7,7 +7,6 @@ import types
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from birkenbihl.gui.models.app_services import AppServices
-from birkenbihl.gui.styles.theme import ThemeManager
 from birkenbihl.gui.views.main_window import MainWindow
 from birkenbihl.providers.piper_audio_provider import PiperAudioProvider
 from birkenbihl.providers.pydantic_ai_translator import translator_factory
@@ -96,9 +95,6 @@ def main() -> int:
         app = QApplication(sys.argv)
         app.setApplicationName("Birkenbihl")
         app.setOrganizationName("Birkenbihl")
-
-        theme_manager = ThemeManager()
-        theme_manager.apply_theme(app)
 
         setup_exception_handler()
 

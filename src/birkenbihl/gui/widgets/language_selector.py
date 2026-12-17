@@ -42,11 +42,12 @@ class LanguageSelector(QWidget):
         """Setup UI components."""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
 
         label = QLabel(self._label_text)
+        theme.set_role(label, "muted")
         self._combo = QComboBox()  # type: ignore[reportUninitializedInstanceVariable]
         self._combo.currentIndexChanged.connect(self._on_selection_changed)
-        self._combo.setStyleSheet(theme.get_default_combobox_style())
 
         layout.addWidget(label)
         layout.addWidget(self._combo)

@@ -1,12 +1,12 @@
-"""SettingsView for application settings UI."""
+"""Settings page: AI providers, appearance and target language, speech output."""
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -14,32 +14,41 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
-    QSizePolicy,
-    QSpacerItem,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from birkenbihl.gui.models.notice import Notice
 from birkenbihl.gui.styles import theme
+from birkenbihl.gui.styles.tokens import Spacing
 from birkenbihl.gui.viewmodels.settings_vm import SettingsViewModel
+from birkenbihl.gui.widgets.card import Card
 from birkenbihl.gui.widgets.language_combo import LanguageCombo
 from birkenbihl.models.settings import ProviderConfig
 from birkenbihl.providers import catalog
 from birkenbihl.services import language_service as ls
 
+APPEARANCES = [("System folgen", "auto"), ("Hell", "light"), ("Dunkel", "dark")]
+PAGE_WIDTH = 760
+
 
 class ProviderDialog(QDialog):
-    """Dialog for adding or editing provider configuration."""
+    """Add or edit one AI provider; problems are shown inline, not as a dialog on the dialog."""
 
     def __init__(self, provider_config: ProviderConfig | None = None, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setWindowTitle("Add Provider" if provider_config is None else "Edit Provider")
-        self.setMinimumWidth(500)
-        self.setMinimumHeight(300)
-        self.resize(500, 300)
-        self.setSizeGripEnabled(True)
-        self.setModal(False)
+        self.setWindowTitle("Provider hinzufügen" if provider_config is None else "Provider bearbeiten")
+        self.setMinimumWidth(520)
         self._provider_config = provider_config
+        self.name_edit = QLineEdit()
+        self.type_combo = QComboBox()
+        self.model_combo = QComboBox()
+        self.api_key_edit = QLineEdit()
+        self.base_url_edit = QLineEdit()
+        self.base_url_label = QLabel("Basis-URL")
+        self.is_default_check = QCheckBox("Als Standard verwenden")
+        self._error_label = QLabel()
         self._init_ui()
         if provider_config:
             self._populate_fields()
@@ -47,78 +56,55 @@ class ProviderDialog(QDialog):
             self._update_auto_name()
 
     def _init_ui(self) -> None:
-        layout = QFormLayout(self)
-        self._create_form_fields()
-        self._add_fields_to_layout(layout)
-        self._add_spacer(layout)
-        self._add_buttons(layout)
-        self._connect_signals()
-        self._update_base_url_visibility()
-
-    def _create_form_fields(self) -> None:
-        self.name_edit = QLineEdit()  # type: ignore[reportUninitializedInstanceVariable]
-        self.type_combo = QComboBox()  # type: ignore[reportUninitializedInstanceVariable]
-        self.type_combo.setStyleSheet(theme.get_default_combobox_style())
-        self._populate_provider_types()
-        self.model_combo = QComboBox()  # type: ignore[reportUninitializedInstanceVariable]
-        self.model_combo.setStyleSheet(theme.get_default_combobox_style())
-        self.model_combo.setEditable(True)
-        self.api_key_edit = QLineEdit()  # type: ignore[reportUninitializedInstanceVariable]
-        self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.base_url_edit = QLineEdit()  # type: ignore[reportUninitializedInstanceVariable]
-        self.base_url_label = QLabel("Base URL:")  # type: ignore[reportUninitializedInstanceVariable]
-        self.is_default_check = QCheckBox()  # type: ignore[reportUninitializedInstanceVariable]
-
-    def _populate_provider_types(self) -> None:
-        """Populate provider type combo with the supported providers."""
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(Spacing.XL, Spacing.XL, Spacing.XL, Spacing.XL)
+        layout.setSpacing(Spacing.LG)
+        form = QFormLayout()
+        form.setSpacing(Spacing.MD)
         for provider in catalog.list_providers():
             self.type_combo.addItem(provider.display_name, userData=provider.provider_type.value)
-
-    def _add_fields_to_layout(self, layout: QFormLayout) -> None:
-        layout.addRow("Name:", self.name_edit)
-        layout.addRow("Provider Type:", self.type_combo)
-        layout.addRow("Model:", self.model_combo)
-        layout.addRow("API Key:", self.api_key_edit)
-        self.base_url_row_index = layout.rowCount()  # type: ignore[reportUninitializedInstanceVariable]
-        layout.addRow(self.base_url_label, self.base_url_edit)
-        layout.addRow("Set as Default:", self.is_default_check)
-        self._form_layout = layout  # type: ignore[reportUninitializedInstanceVariable]
-
-    def _add_spacer(self, layout: QFormLayout) -> None:
-        spacer = QSpacerItem(20, 40, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
-        layout.addItem(spacer)
-
-    def _connect_signals(self) -> None:
+        self.model_combo.setEditable(True)
+        self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        form.addRow("Name", self.name_edit)
+        form.addRow("Anbieter", self.type_combo)
+        form.addRow("Modell", self.model_combo)
+        form.addRow("API-Key", self.api_key_edit)
+        form.addRow(self.base_url_label, self.base_url_edit)
+        form.addRow("", self.is_default_check)
+        layout.addLayout(form)
+        theme.set_role(self._error_label, "status")
+        self._error_label.setProperty("tone", "error")
+        self._error_label.setWordWrap(True)
+        self._error_label.hide()
+        layout.addWidget(self._error_label)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Speichern")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Abbrechen")
+        buttons.accepted.connect(self._on_accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
         self.type_combo.currentIndexChanged.connect(self._on_provider_type_changed)
         self.model_combo.currentTextChanged.connect(self._on_provider_or_model_changed)
-
-    def _add_buttons(self, layout: QFormLayout) -> None:
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addRow(buttons)
+        self._update_base_url_visibility()
 
     def _populate_fields(self) -> None:
         if not self._provider_config:
             return
-        self.name_edit.setText(self._provider_config.name)
         self._set_provider_type_by_code(self._provider_config.provider_type)
         self._populate_models_for_provider(self._provider_config.provider_type)
         self.model_combo.setCurrentText(self._provider_config.model)
         self.api_key_edit.setText(self._provider_config.api_key)
-        self.base_url_edit.setText(self._provider_config.api_url)
+        self.base_url_edit.setText(self._provider_config.api_url or "")
         self.is_default_check.setChecked(self._provider_config.is_default)
         self._update_base_url_visibility()
+        self.name_edit.setText(self._provider_config.name)  # last: the combos above regenerate the name
 
     def _set_provider_type_by_code(self, provider_type: str) -> None:
-        """Set provider type combo by provider_type code."""
-        for i in range(self.type_combo.count()):
-            if self.type_combo.itemData(i) == provider_type:
-                self.type_combo.setCurrentIndex(i)
-                return
+        index = self.type_combo.findData(provider_type)
+        if index >= 0:
+            self.type_combo.setCurrentIndex(index)
 
     def _populate_models_for_provider(self, provider_type: str) -> None:
-        """Populate model combo with models for the selected provider type."""
         if not catalog.is_supported(provider_type):
             return
         self.model_combo.clear()
@@ -126,7 +112,6 @@ class ProviderDialog(QDialog):
             self.model_combo.addItem(model_name)
 
     def _on_provider_type_changed(self) -> None:
-        """Handle provider type selection change."""
         provider_type = self.type_combo.currentData()
         if provider_type:
             self._populate_models_for_provider(provider_type)
@@ -137,139 +122,170 @@ class ProviderDialog(QDialog):
         self._update_base_url_visibility()
 
     def _update_auto_name(self) -> None:
-        self.name_edit.setText(self._generate_auto_name())
-
-    def _generate_auto_name(self) -> str:
-        display_name = self.type_combo.currentText()
         model_name = self.model_combo.currentText().strip()
-        if model_name:
-            return f"{display_name} - {model_name}"
-        return display_name
+        display_name = self.type_combo.currentText()
+        self.name_edit.setText(f"{display_name} - {model_name}" if model_name else display_name)
 
     def _update_base_url_visibility(self) -> None:
         provider_type = self.type_combo.currentData()
         if not provider_type or not catalog.is_supported(provider_type):
             return
         requires_api_url = catalog.get_provider_info(provider_type).requires_api_url
+        self.base_url_label.setVisible(requires_api_url)
+        self.base_url_edit.setVisible(requires_api_url)
 
-        label_item = self._form_layout.itemAt(self.base_url_row_index, QFormLayout.ItemRole.LabelRole)
-        field_item = self._form_layout.itemAt(self.base_url_row_index, QFormLayout.ItemRole.FieldRole)
-        if label_widget := label_item.widget():
-            label_widget.setVisible(requires_api_url)
-        if combobox_widget := field_item.widget():
-            combobox_widget.setVisible(requires_api_url)
+    def _on_accept(self) -> None:
+        problem = self._validation_problem()
+        if problem:
+            self._error_label.setText(problem)
+            self._error_label.show()
+            return
+        self.accept()
+
+    def _validation_problem(self) -> str | None:
+        if not self.name_edit.text().strip():
+            return "Bitte einen Namen eingeben."
+        if not self.model_combo.currentText().strip():
+            return "Bitte ein Modell wählen oder eingeben."
+        if not self.api_key_edit.text().strip():
+            return "Bitte den API-Key eingeben."
+        return None
 
     def get_provider(self) -> ProviderConfig | None:
-        if not self._validate_input():
+        if self._validation_problem():
             return None
-
         return ProviderConfig(
             name=self.name_edit.text().strip(),
             provider_type=self.type_combo.currentData(),
             model=self.model_combo.currentText().strip(),
             api_key=self.api_key_edit.text().strip(),
-            api_url=self.base_url_edit.text().strip(),
+            api_url=self.base_url_edit.text().strip() or None,
             is_default=self.is_default_check.isChecked(),
         )
 
-    def _validate_input(self) -> bool:
-        if not self.name_edit.text().strip():
-            QMessageBox.warning(self, "Validation Error", "Name is required")
-            return False
-        if not self.model_combo.currentText().strip():
-            QMessageBox.warning(self, "Validation Error", "Model is required")
-            return False
-        if not self.api_key_edit.text().strip():
-            QMessageBox.warning(self, "Validation Error", "API Key is required")
-            return False
-        return True
-
 
 class SettingsView(QWidget):
-    """View for application settings management."""
+    notification = Signal(object)  # Notice
 
     def __init__(self, viewmodel: SettingsViewModel, parent: QWidget | None = None):
         super().__init__(parent)
         self._view_model = viewmodel
+        self.provider_list = QListWidget()
+        self.add_btn = QPushButton("Hinzufügen")
+        self.edit_btn = QPushButton("Bearbeiten")
+        self.delete_btn = QPushButton("Entfernen")
+        self.set_default_btn = QPushButton("Als Standard")
+        self._appearance_combo = QComboBox()
+        self._language_combo = LanguageCombo()
+        self._audio_provider_combo = QComboBox()
+        self._elevenlabs_key_edit = QLineEdit()
+        self._elevenlabs_voice_edit = QLineEdit()
         self._init_ui()
         self._connect_signals()
         self._view_model.load_settings()
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        layout.addWidget(self._create_provider_section())
-        layout.addWidget(self._create_general_section())
-        layout.addWidget(self._create_audio_section())
+        content = QWidget()
+        content.setMaximumWidth(PAGE_WIDTH)
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(Spacing.XL, Spacing.LG, Spacing.XL, Spacing.LG)
+        layout.setSpacing(Spacing.LG)
+        title = QLabel("Einstellungen")
+        theme.set_role(title, "title")
+        layout.addWidget(title)
+        layout.addWidget(self._create_provider_card())
+        layout.addWidget(self._create_general_card())
+        layout.addWidget(self._create_audio_card())
+        layout.addStretch()
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(content)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
 
-    def _create_provider_section(self) -> QGroupBox:
-        group = QGroupBox("Provider Management")
-        layout = QVBoxLayout()
+    def _create_provider_card(self) -> Card:
+        card = Card("KI-Provider")
+        hint = QLabel("Der Standard-Provider übersetzt und ordnet die Wörter zu; API-Keys bleiben lokal.")
+        theme.set_role(hint, "small")
+        hint.setWordWrap(True)
+        card.add_widget(hint)
+        self.provider_list.setMinimumHeight(120)
+        card.add_widget(self.provider_list)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(Spacing.SM)
+        for button in (self.add_btn, self.edit_btn, self.delete_btn, self.set_default_btn):
+            buttons.addWidget(button)
+        buttons.addStretch()
+        card.add_layout(buttons)
+        return card
 
-        self.provider_list = QListWidget()  # type: ignore[reportUninitializedInstanceVariable]
-        layout.addWidget(self.provider_list)
+    def _create_general_card(self) -> Card:
+        card = Card("Allgemein")
+        form = QFormLayout()
+        form.setSpacing(Spacing.MD)
+        for label, value in APPEARANCES:
+            self._appearance_combo.addItem(label, userData=value)
+        form.addRow("Erscheinungsbild", self._appearance_combo)
+        self._language_combo.add_languages(ls.get_languages(with_auto_detect=False))
+        form.addRow("Zielsprache", self._language_combo)
+        card.add_layout(form)
+        return card
 
-        button_layout = self._create_provider_buttons()
-        layout.addLayout(button_layout)
+    def _create_audio_card(self) -> Card:
+        card = Card("Aussprache")
+        form = QFormLayout()
+        form.setSpacing(Spacing.MD)
+        self._audio_provider_combo.addItem("Piper (lokal, kostenlos)", userData="piper")
+        self._audio_provider_combo.addItem("ElevenLabs bevorzugen (Cloud)", userData="elevenlabs")
+        self._elevenlabs_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self._elevenlabs_key_edit.setPlaceholderText("Nur nötig für ElevenLabs")
+        self._elevenlabs_voice_edit.setPlaceholderText("Leer = Standardstimme")
+        form.addRow("Sprachausgabe", self._audio_provider_combo)
+        form.addRow("ElevenLabs API-Key", self._elevenlabs_key_edit)
+        form.addRow("ElevenLabs Voice-ID", self._elevenlabs_voice_edit)
+        card.add_layout(form)
+        piper_hint = "Piper spricht lokal und lädt pro Sprache einmalig eine Stimme (~60 MB)."
+        cloud_hint = "Sprachen ohne Piper-Stimme (z. B. Japanisch) brauchen einen ElevenLabs-API-Key."
+        hint = QLabel(f"{piper_hint} {cloud_hint}")
+        theme.set_role(hint, "small")
+        hint.setWordWrap(True)
+        card.add_widget(hint)
+        return card
 
-        group.setLayout(layout)
-        return group
-
-    def _create_provider_buttons(self) -> QHBoxLayout:
-        layout = QHBoxLayout()
-
-        self.add_btn = QPushButton("Add")  # type: ignore[reportUninitializedInstanceVariable]
-        self.edit_btn = QPushButton("Edit")  # type: ignore[reportUninitializedInstanceVariable]
-        self.delete_btn = QPushButton("Delete")  # type: ignore[reportUninitializedInstanceVariable]
-        self.set_default_btn = QPushButton("Set as Default")  # type: ignore[reportUninitializedInstanceVariable]
-
+    def _connect_signals(self) -> None:
         self.add_btn.clicked.connect(self._on_add_provider)
         self.edit_btn.clicked.connect(self._on_edit_provider)
         self.delete_btn.clicked.connect(self._on_delete_provider)
         self.set_default_btn.clicked.connect(self._on_set_default)
-
-        layout.addWidget(self.add_btn)
-        layout.addWidget(self.edit_btn)
-        layout.addWidget(self.delete_btn)
-        layout.addWidget(self.set_default_btn)
-
-        return layout
-
-    def _create_general_section(self) -> QGroupBox:
-        group = QGroupBox("General Settings")
-        layout = QFormLayout()
-
-        self._language_combo = LanguageCombo(self)  # type: ignore[reportUninitializedInstanceVariable]
-        self._language_combo.add_languages(ls.get_languages(with_auto_detect=False))
+        self.provider_list.currentRowChanged.connect(self._update_provider_buttons)
+        self._appearance_combo.currentIndexChanged.connect(self._on_appearance_changed)
         self._language_combo.currentIndexChanged.connect(self._on_target_language_changed)
-
-        layout.addRow("Target Language:", self._language_combo)
-        group.setLayout(layout)
-        return group
-
-    def _create_audio_section(self) -> QGroupBox:
-        group = QGroupBox("Aussprache (Audio)")
-        layout = QFormLayout()
-        self._audio_provider_combo = QComboBox()  # type: ignore[reportUninitializedInstanceVariable]
-        self._audio_provider_combo.addItem("Piper (lokal, kostenlos)", userData="piper")
-        self._audio_provider_combo.addItem("ElevenLabs bevorzugen (Cloud)", userData="elevenlabs")
-        self._elevenlabs_key_edit = QLineEdit()  # type: ignore[reportUninitializedInstanceVariable]
-        self._elevenlabs_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self._elevenlabs_key_edit.setPlaceholderText("Nur nötig für ElevenLabs")
-        self._elevenlabs_voice_edit = QLineEdit()  # type: ignore[reportUninitializedInstanceVariable]
-        self._elevenlabs_voice_edit.setPlaceholderText("Leer = Standardstimme")
-        piper_hint = "Piper spricht lokal und lädt pro Sprache einmalig eine Stimme (~60 MB)."
-        cloud_hint = "Sprachen ohne Piper-Stimme (z. B. Japanisch) brauchen einen ElevenLabs-API-Key."
-        hint = QLabel(f"{piper_hint} {cloud_hint}")
-        hint.setWordWrap(True)
-        layout.addRow("Sprachausgabe:", self._audio_provider_combo)
-        layout.addRow("ElevenLabs API-Key:", self._elevenlabs_key_edit)
-        layout.addRow("ElevenLabs Voice-ID:", self._elevenlabs_voice_edit)
-        layout.addRow(hint)
         self._audio_provider_combo.currentIndexChanged.connect(self._on_audio_changed)
         self._elevenlabs_key_edit.editingFinished.connect(self._on_audio_changed)
         self._elevenlabs_voice_edit.editingFinished.connect(self._on_audio_changed)
-        group.setLayout(layout)
-        return group
+        self._view_model.settings_loaded.connect(self._on_settings_loaded)
+        self._view_model.provider_added.connect(self._refresh_provider_list)
+        self._view_model.provider_updated.connect(self._refresh_provider_list)
+        self._view_model.provider_deleted.connect(self._refresh_provider_list)
+        self._view_model.default_provider_changed.connect(self._refresh_provider_list)
+
+    def _on_settings_loaded(self) -> None:
+        self._refresh_provider_list()
+        self._appearance_combo.setCurrentIndex(self._appearance_combo.findData(self._view_model.appearance))
+        self._language_combo.set_language(self._view_model.target_language)
+        audio = self._view_model.audio
+        self._audio_provider_combo.setCurrentIndex(self._audio_provider_combo.findData(audio.provider))
+        self._elevenlabs_key_edit.setText(audio.elevenlabs_api_key)
+        self._elevenlabs_voice_edit.setText(audio.elevenlabs_voice_id)
+
+    def _on_appearance_changed(self) -> None:
+        self._view_model.update_appearance(self._appearance_combo.currentData())
+
+    def _on_target_language_changed(self) -> None:
+        language = self._language_combo.current_language()
+        if language:
+            self._view_model.update_target_language(language.code)
 
     def _on_audio_changed(self) -> None:
         changes = {
@@ -277,106 +293,55 @@ class SettingsView(QWidget):
             "elevenlabs_api_key": self._elevenlabs_key_edit.text().strip(),
             "elevenlabs_voice_id": self._elevenlabs_voice_edit.text().strip(),
         }
-        # update a copy so audio settings edited elsewhere (speech speed in the translation tab) are kept
+        # update a copy so audio settings edited elsewhere (speech speed in the player) are kept
         self._view_model.update_audio(self._view_model.audio.model_copy(update=changes))
 
-    def _show_audio_settings(self) -> None:
-        audio = self._view_model.audio
-        self._audio_provider_combo.setCurrentIndex(self._audio_provider_combo.findData(audio.provider))
-        self._elevenlabs_key_edit.setText(audio.elevenlabs_api_key)
-        self._elevenlabs_voice_edit.setText(audio.elevenlabs_voice_id)
-
-    def _on_target_language_changed(self) -> None:
-        """Handle target language selection change."""
-        language = self._language_combo.current_language()
-        if language:
-            self._view_model.update_target_language(language.code)
-
-    def _connect_signals(self) -> None:
-        self._view_model.settings_loaded.connect(self._on_settings_loaded)
-        self._view_model.settings_saved.connect(self._on_settings_saved)
-        self._view_model.provider_added.connect(self._on_provider_added)
-        self._view_model.provider_updated.connect(self._on_provider_updated)
-        self._view_model.provider_deleted.connect(self._on_provider_deleted)
-        self._view_model.default_provider_changed.connect(self._refresh_provider_list)
-        self._view_model.error_occurred.connect(self._on_error)
-
-    def _on_settings_loaded(self) -> None:
-        self._refresh_provider_list()
-        self._language_combo.set_language(self._view_model.target_language)
-        self._show_audio_settings()
-
-    def _on_settings_saved(self) -> None:
-        """Settings saved - auto-save, no user notification needed."""
-        pass
-
-    def _on_provider_added(self, _: ProviderConfig) -> None:
-        self._refresh_provider_list()
-
-    def _on_provider_updated(self, _: int) -> None:
-        self._refresh_provider_list()
-
-    def _on_provider_deleted(self, _: int) -> None:
-        self._refresh_provider_list()
-
-    def _on_error(self, message: str) -> None:
-        QMessageBox.critical(self, "Error", message)
-
     def _refresh_provider_list(self) -> None:
+        current = self.provider_list.currentRow()
         self.provider_list.clear()
         for provider in self._view_model.providers:
-            self._add_provider_item(provider)
+            marker = "  ·  Standard" if provider.is_default else ""
+            item = QListWidgetItem(f"{provider.name}{marker}")
+            item.setToolTip(f"{provider.provider_type} / {provider.model}")
+            self.provider_list.addItem(item)
+        if 0 <= current < self.provider_list.count():
+            self.provider_list.setCurrentRow(current)
+        self._update_provider_buttons()
 
-    def _add_provider_item(self, provider: ProviderConfig) -> None:
-        default_marker = " [DEFAULT]" if provider.is_default else ""
-        text = f"{provider.name} ({provider.provider_type}/{provider.model}){default_marker}"
-        item = QListWidgetItem(text)
-        self.provider_list.addItem(item)
+    def _update_provider_buttons(self) -> None:
+        has_selection = self.provider_list.currentRow() >= 0
+        for button in (self.edit_btn, self.delete_btn, self.set_default_btn):
+            button.setEnabled(has_selection)
 
     def _on_add_provider(self) -> None:
         dialog = ProviderDialog(parent=self)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            provider = dialog.get_provider()
-            if provider:
-                self._view_model.add_provider(provider)
+        if dialog.exec() == QDialog.DialogCode.Accepted and (provider := dialog.get_provider()):
+            self._view_model.add_provider(provider)
 
     def _on_edit_provider(self) -> None:
-        index = self._get_selected_index()
-        if index is None:
+        index = self.provider_list.currentRow()
+        if index < 0:
             return
-
-        provider = self._view_model.providers[index]
-        dialog = ProviderDialog(provider, parent=self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        updated_metadata = dialog.get_provider()
-        if not updated_metadata:
-            return
-        self._view_model.update_provider(index, updated_metadata)
+        dialog = ProviderDialog(self._view_model.providers[index], parent=self)
+        if dialog.exec() == QDialog.DialogCode.Accepted and (provider := dialog.get_provider()):
+            self._view_model.update_provider(index, provider)
 
     def _on_delete_provider(self) -> None:
-        index = self._get_selected_index()
-        if index is None:
+        index = self.provider_list.currentRow()
+        if index < 0:
             return
-
+        name = self._view_model.providers[index].name
         reply = QMessageBox.question(
             self,
-            "Confirm Delete",
-            "Are you sure you want to delete this provider?",
+            "Provider entfernen",
+            f"«{name}» wirklich entfernen? Der API-Key geht damit verloren.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
-
         if reply == QMessageBox.StandardButton.Yes:
             self._view_model.delete_provider(index)
+            self.notification.emit(Notice(f"Provider «{name}» entfernt"))
 
     def _on_set_default(self) -> None:
-        index = self._get_selected_index()
-        if index is not None:
+        index = self.provider_list.currentRow()
+        if index >= 0:
             self._view_model.set_default_provider(index)
-
-    def _get_selected_index(self) -> int | None:
-        current = self.provider_list.currentRow()
-        if current < 0:
-            QMessageBox.warning(self, "No Selection", "Please select a provider")
-            return None
-        return current

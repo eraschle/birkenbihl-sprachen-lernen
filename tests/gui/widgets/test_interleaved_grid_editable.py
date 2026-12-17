@@ -1,8 +1,8 @@
 """Qt tests for the drag&drop alignment editor widget."""
 
+from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
-from birkenbihl.gui.styles import theme
 from birkenbihl.gui.widgets.interleaved_grid_editable import InterleavedGridEditable
 from birkenbihl.models.alignment import align_word_pairs
 from birkenbihl.models.translation import AlignmentStatus
@@ -42,6 +42,7 @@ class TestInterleavedGridEditable:
             editor._columns[1].word_dropped.emit(1)  # "werde" onto te
 
         assert _column_words(editor) == [["Ich"], ["dich", "werde"], ["vermissen"]]
+        assert blocker.args is not None
         alignments = blocker.args[0]
         assert alignments[1].target_indices == [2, 1]
         assert alignments[1].status == AlignmentStatus.CONFIRMED
@@ -53,6 +54,7 @@ class TestInterleavedGridEditable:
             editor._pool.word_dropped.emit(1)
 
         assert [tag.get_word() for tag in editor._pool.get_tags()] == ["werde"]
+        assert blocker.args is not None
         assert "Fehlende Wörter: werde" in blocker.args[0]
 
     def test_empty_column_gets_error_style(self, qtbot: QtBot) -> None:
@@ -60,23 +62,23 @@ class TestInterleavedGridEditable:
 
         editor._columns[0].word_dropped.emit(2)  # "dich" away from te
 
-        assert editor._columns[1].styleSheet() == theme.get_error_frame_style()
+        assert editor._columns[1].state() == "error"
 
     def test_flagged_column_is_highlighted_and_fixed_by_drop(self, qtbot: QtBot) -> None:
         editor = _editor(qtbot, [("Yo", "Ich"), ("te", "dir"), ("extrañaré", "vermissen-werde")])
-        assert editor._columns[1].styleSheet() == theme.get_error_frame_style()  # flagged and empty: error wins
+        assert editor._columns[1].state() == "error"  # flagged and empty: error wins
         assert [tag.get_word() for tag in editor._pool.get_tags()] == ["dich"]
 
         editor._columns[1].word_dropped.emit(2)
 
-        assert editor._columns[1].styleSheet() == ""
+        assert editor._columns[1].state() == "normal"
         assert editor._error_label.text() == ""
 
     def test_flagged_column_with_word_is_orange(self, qtbot: QtBot) -> None:
         editor = _editor(qtbot, [("Yo", "Ich"), ("te", "dich"), ("extrañaré", "vermissen-wird")])
 
-        assert editor._columns[2].styleSheet() == theme.get_flagged_frame_style()
-        assert editor._columns[2].toolTip() != ""
+        assert editor._columns[2].state() == "flagged"
+        assert not editor._columns[2]._badge.isHidden()
 
     def test_confirm_button_only_on_flagged_columns_with_a_word(self, qtbot: QtBot) -> None:
         editor = _editor(qtbot, [("Yo", "Ich"), ("te", "dich"), ("extrañaré", "vermissen-werde-wird")])
@@ -96,8 +98,9 @@ class TestInterleavedGridEditable:
         with qtbot.waitSignal(editor.alignments_changed, timeout=1000) as blocker:
             editor._columns[2]._confirm_button.click()
 
+        assert blocker.args is not None
         assert blocker.args[0][2].status == AlignmentStatus.CONFIRMED
-        assert editor._columns[2].styleSheet() == ""
+        assert editor._columns[2].state() == "normal"
         assert editor._columns[2]._confirm_button.isHidden()
 
 
@@ -139,6 +142,7 @@ class TestJoinSourceWords:
         with qtbot.waitSignal(editor.alignments_changed, timeout=1000) as blocker:
             editor._columns[5]._join_left_button.click()  # "tren" joins "de"
 
+        assert blocker.args is not None
         assert [a.source_indices for a in blocker.args[0]][-1] == [4, 5]
 
     def test_split_undoes_a_join(self, qtbot: QtBot) -> None:
@@ -148,3 +152,28 @@ class TestJoinSourceWords:
         editor._columns[3]._split_button.click()
 
         assert _headers(editor) == ["Dónde", "está", "la", "estación", "de", "tren"]
+
+
+class TestKeyboardMoves:
+    def test_right_arrow_moves_a_focused_word_to_the_next_column(self, qtbot: QtBot) -> None:
+        editor = _editor(qtbot, CORRECT)
+        werde = editor._columns[2].get_tags()[1]
+
+        qtbot.keyClick(werde, Qt.Key.Key_Left)
+
+        assert _column_words(editor) == [["Ich"], ["dich", "werde"], ["vermissen"]]
+
+    def test_delete_puts_the_word_back_into_the_pool(self, qtbot: QtBot) -> None:
+        editor = _editor(qtbot, CORRECT)
+
+        qtbot.keyClick(editor._columns[0].get_tags()[0], Qt.Key.Key_Delete)
+
+        assert [tag.get_word() for tag in editor._pool.get_tags()] == ["Ich"]
+        assert "Fehlende Wörter: Ich" in editor._error_label.text()
+
+    def test_right_arrow_from_the_pool_fills_the_first_column(self, qtbot: QtBot) -> None:
+        editor = _editor(qtbot, [("Yo", "Ich"), ("te", "dir"), ("extrañaré", "vermissen-werde")])
+
+        qtbot.keyClick(editor._pool.get_tags()[0], Qt.Key.Key_Right)  # "dich"
+
+        assert _column_words(editor)[0] == ["Ich", "dich"]

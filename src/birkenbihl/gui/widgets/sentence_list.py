@@ -1,62 +1,62 @@
-"""Sentence list widget for displaying numbered sentences."""
+"""Numbered list of the original sentences; marks sentences to review and the one being played."""
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt, Signal
 from PySide6.QtWidgets import QListWidget, QListWidgetItem
 
 from birkenbihl.models.translation import Sentence
 
+PREVIEW_LENGTH = 60
+
 
 class SentenceList(QListWidget):
-    """List widget showing numbered sentences from translation.
-
-    Emits sentence_selected signal when user clicks on a sentence.
-    """
-
     sentence_selected = Signal(int)
 
+    def __init__(self, parent=None) -> None:  # type: ignore[no-untyped-def]
+        super().__init__(parent)
+        self._playing: int | None = None
+        self.setWordWrap(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
     def load_sentences(self, sentences: list[Sentence]) -> None:
-        """Load sentences with numbering (1. First sentence, 2. Second, ...).
-
-        Args:
-            sentences: List of sentences to display
-        """
         self.clear()
+        self._playing = None
         for index, sentence in enumerate(sentences):
-            preview = self._create_preview(sentence.source_text)
-            item_text = f"{index + 1}. {preview}"
-            item = QListWidgetItem(item_text)
-            item.setData(256, index)
+            item = QListWidgetItem()
+            item.setData(Qt.ItemDataRole.UserRole, index)
+            item.setData(Qt.ItemDataRole.UserRole + 1, sentence.needs_review())
+            item.setData(Qt.ItemDataRole.UserRole + 2, self._preview(sentence.source_text))
             self.addItem(item)
-
+            self._render_item(item)
         if sentences:
             self.setCurrentRow(0)
 
     def select_sentence(self, index: int) -> None:
-        """Programmatically select sentence by index.
-
-        Args:
-            index: Sentence index (0-based)
-        """
         if 0 <= index < self.count():
             self.setCurrentRow(index)
 
-    def currentChanged(self, current, previous) -> None:  # type: ignore
-        """Handle selection change - emit signal with sentence index."""
+    def mark_playing(self, index: int | None) -> None:
+        """Prefix the sentence being spoken with a play marker and scroll to it."""
+        self._playing = index
+        for row in range(self.count()):
+            self._render_item(self.item(row))
+        if index is not None and 0 <= index < self.count():
+            self.scrollToItem(self.item(index))
+
+    def currentChanged(  # noqa: N802 (Qt API)
+        self, current: QModelIndex | QPersistentModelIndex, previous: QModelIndex | QPersistentModelIndex
+    ) -> None:
         super().currentChanged(current, previous)
         if current.isValid():
-            index = self.item(current.row()).data(256)
-            self.sentence_selected.emit(index)
+            self.sentence_selected.emit(self.item(current.row()).data(Qt.ItemDataRole.UserRole))
 
-    def _create_preview(self, text: str, max_length: int = 50) -> str:
-        """Create truncated preview of sentence text.
+    def _render_item(self, item: QListWidgetItem) -> None:
+        index = item.data(Qt.ItemDataRole.UserRole)
+        marker = "▶ " if index == self._playing else ""
+        review = "  ⚠" if item.data(Qt.ItemDataRole.UserRole + 1) else ""
+        item.setText(f"{marker}{index + 1}. {item.data(Qt.ItemDataRole.UserRole + 2)}{review}")
+        item.setToolTip("Unsichere Zuordnung, bitte prüfen" if review else "")
 
-        Args:
-            text: Full sentence text
-            max_length: Maximum length before truncation
-
-        Returns:
-            Truncated text with ellipsis if needed
-        """
-        if len(text) <= max_length:
+    def _preview(self, text: str) -> str:
+        if len(text) <= PREVIEW_LENGTH:
             return text
-        return text[: max_length - 3] + "..."
+        return text[: PREVIEW_LENGTH - 1] + "…"

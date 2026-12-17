@@ -32,11 +32,12 @@ class ProviderSelector(QWidget):
         """Setup UI components."""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
 
-        label = QLabel("Provider:")
+        label = QLabel("Übersetzer")
+        theme.set_role(label, "muted")
         self._combo = QComboBox()  # type: ignore[reportUninitializedInstanceVariable]
         self._combo.currentIndexChanged.connect(self._on_selection_changed)
-        self._combo.setStyleSheet(theme.get_default_combobox_style())
 
         layout.addWidget(label)
         layout.addWidget(self._combo)
@@ -58,11 +59,11 @@ class ProviderSelector(QWidget):
             provider: Provider config
 
         Returns:
-            Formatted text (e.g., "OpenAI - gpt-4 [default]")
+            Formatted text (e.g., "OpenAI - gpt-4  ·  Standard")
         """
         text = provider.name
         if provider.is_default:
-            text += " [default]"
+            text += "  ·  Standard"
         return text
 
     def _on_selection_changed(self, index: int) -> None:

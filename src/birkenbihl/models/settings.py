@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 WordAlignerType = Literal["llm", "jev"]
+Appearance = Literal["auto", "light", "dark"]
 
 
 class ProviderConfig(BaseModel):
@@ -45,6 +46,7 @@ class Settings(BaseModel):
 
     providers: list[ProviderConfig] = []
     target_language: str = "de"
+    appearance: Appearance = "auto"  # "auto" follows the desktop's light/dark scheme
     audio: AudioSettings = AudioSettings()
     # Word-by-word step: "llm" uses the translating provider, "jev" uses Jev (TypeSafe)
     word_aligner: WordAlignerType = "llm"

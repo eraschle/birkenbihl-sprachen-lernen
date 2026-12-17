@@ -174,7 +174,26 @@ Services orchestrate business logic by coordinating protocols/providers:
 - Generated audio is cached by provider + language + text, so repeated listening never re-synthesizes
 - Speech speed 0.7-1.0 (`AudioSettings.speech_speed`, chosen in the audio bar): Piper scales the voice's own
   `length_scale`, ElevenLabs gets `voice_settings.speed`; part of the cache key
-- GUI: `gui/widgets/audio_bar.py` in the translation tab (play sentence/text, loop, speed, save as file)
+- GUI: `gui/widgets/audio_bar.py`, the player bar at the bottom of the main window (play sentence/text, loop,
+  tempo presets, save as file behind «⋯»; Space toggles playback)
+
+### GUI (PySide6 Widgets)
+
+`gui/main.py` is the composition root; `gui/views/main_window.py` composes a sidebar (list of translations,
+«Neue Übersetzung», «Einstellungen»), one page at a time (`translation_view.py` with VIEW/EDIT, `create_mode_panel.py`,
+`settings_view.py`), the player bar and one `Toast` for all notifications (`models/notice.py`; no `QMessageBox`
+except for destructive confirmations).
+
+- **Design system** (`gui/styles/`): `tokens.py` holds the spacing/radius/font scale and one light and one dark
+  `SchemeColors`; `stylesheet.py` generates the whole QSS from them; `theme.ThemeManager` sets Fusion, the
+  `QPalette` and the stylesheet and follows the desktop scheme when `Settings.appearance` is `auto`.
+  Widgets never call `setStyleSheet` or hard-code colours: they get a `role` property (`card`, `title`, `muted`,
+  `badge`, `primary`, `wordTag`, ...) and change state with `theme.set_state(widget, "state", "flagged")`.
+- **Interlinear text**: `widgets/interleaved_grid.py` shows word blocks (source word, decoding beneath) in a
+  `FlowLayout` that wraps like a paragraph; the editable variant (`interleaved_grid_editable.py`) uses the same
+  flow of `GridColumn`s with an `UnassignedPool`. Tags move by drag&drop or keyboard (←/→ neighbour column,
+  Delete → pool); columns show `normal`/`flagged`/`error` states, flagged ones a «prüfen» badge and «✓ Stimmt».
+- Tests run headless with `QT_QPA_PLATFORM=offscreen`; they address widgets by attribute, not by stylesheet text.
 
 ### Storage Layer
 

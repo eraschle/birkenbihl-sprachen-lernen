@@ -3,7 +3,6 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QWidget
 
-from birkenbihl.gui.styles import theme
 from birkenbihl.models.languages import Language
 
 
@@ -12,7 +11,6 @@ class LanguageCombo(QComboBox):
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setStyleSheet(theme.get_default_combobox_style())
 
     def add_language(self, language: Language) -> None:
         """Add a language to the combo box.

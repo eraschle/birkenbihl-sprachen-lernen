@@ -26,6 +26,7 @@ class AppState(QObject):
     mode_changed = Signal(AppMode)
     translation_selected = Signal(object)  # Translation | None
     sentence_selected = Signal(int)  # sentence index
+    translations_changed = Signal()  # a translation was created, saved or deleted
 
     def __init__(self, parent: QObject | None = None):
         """Initialize application state.
